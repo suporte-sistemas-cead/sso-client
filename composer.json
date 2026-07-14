@@ -1,6 +1,6 @@
 {
     "name": "unimontes-cead/sso-client",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "description": "Socialite driver and client-app integration helpers for the UNIMONTES CEAD SSO.",
     "type": "library",
     "license": "MIT",
