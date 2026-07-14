@@ -15,11 +15,12 @@ through the UNIMONTES CEAD SSO (a Laravel Passport authorization server).
   means "not authorized to see this", not "empty".
 - `roles` is an array of `SsoUserRole` (`name`, `value`, `startDate`,
   `endDate`) — every role the user currently holds on the SSO (a user can
-  hold more than one at once, each with its own date range). `value` is the
-  SSO's internal role ID, stable across relabeling, so it's the safer thing
-  to persist if you want to correlate SSO roles against your own local
-  roles — or just use it directly as your local role. `SsoUser::hasRole(int
-  $value): bool` is a shortcut for checking membership.
+  hold more than one at once, each with its own date range). `value` is
+  typed as the `SsoRole` enum — the SSO's full, closed set of possible
+  roles — so you know exactly what can come back and can map your own local
+  roles against it (e.g. a `match` on `$role->value`) instead of guessing at
+  an opaque ID. `SsoUser::hasRole(SsoRole $role): bool` is a shortcut for
+  checking membership.
 - Defines `Contracts\SsoAuthenticatable`, an interface your own `User` model
   implements to say how SSO data maps to a local user.
 - Optionally registers ready-made `GET {prefix}/redirect`,
@@ -105,20 +106,37 @@ key that lookup on.
 ### Using roles
 
 `$ssoUser->roles` is `null` when this client wasn't granted the `role`
-scope, otherwise an array of `SsoUserRole`. A common pattern is to store the
-active roles' `value`s directly as your local roles, since the SSO already
-manages date-ranged role assignment for you:
+scope, otherwise an array of `SsoUserRole`, each with a `value: SsoRole`.
+`SsoRole` is a plain PHP enum listing every role the SSO can ever assign
+(`Administrador`, `CoordenadorGeral`, `EquipeMultidisciplinar`,
+`EquipePedagogica`, `EquipeDeMonitoramento`, `CoordenadorDeCurso`,
+`CoordenadorDeTutoria`, `Professor`, `Tutor`, `Aluno`) — a deliberate copy of
+the SSO's own `Role` enum, kept in sync by hand, so you get autocomplete and
+a compile-time-checked `match` instead of comparing against a raw int.
+
+A common pattern is mapping each SSO role to your own local role:
 
 ```php
-$roleValues = $ssoUser->roles !== null
-    ? array_map(fn (SsoUserRole $role) => $role->value, $ssoUser->roles)
+use UnimontesCead\SsoClient\SsoRole;
+use UnimontesCead\SsoClient\SsoUserRole;
+
+$localRoles = $ssoUser->roles !== null
+    ? array_map(fn (SsoUserRole $role) => match ($role->value) {
+        SsoRole::Administrador, SsoRole::CoordenadorGeral => 'admin',
+        SsoRole::Professor, SsoRole::Tutor => 'staff',
+        default => 'member',
+    }, $ssoUser->roles)
     : [];
 
-$user->roles()->sync($roleValues);
+$user->roles()->sync($localRoles);
 
 // or a quick membership check, e.g. gating admin-only UI:
-if ($ssoUser->hasRole(1)) { /* ... */ }
+if ($ssoUser->hasRole(SsoRole::Administrador)) { /* ... */ }
 ```
+
+If you'd rather use the SSO's roles as your local roles directly (no
+mapping), just persist `$role->value->value` (the enum's backing int) or
+`$role->value->name` instead.
 
 ## Logging in
 

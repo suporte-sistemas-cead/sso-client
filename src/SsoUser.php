@@ -48,12 +48,12 @@ final readonly class SsoUser
     }
 
     /**
-     * Whether the user currently holds the SSO role with this backing value.
-     * `roles` is null when the `role` scope wasn't granted to this client —
-     * always false in that case, not "unknown".
+     * Whether the user currently holds this SSO role. `roles` is null when
+     * the `role` scope wasn't granted to this client — always false in that
+     * case, not "unknown".
      */
-    public function hasRole(int $value): bool
+    public function hasRole(SsoRole $role): bool
     {
-        return $this->roles !== null && in_array($value, array_map(fn (SsoUserRole $role) => $role->value, $this->roles), true);
+        return $this->roles !== null && in_array($role, array_map(fn (SsoUserRole $r) => $r->value, $this->roles), true);
     }
 }
