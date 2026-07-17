@@ -17,4 +17,13 @@ interface SsoAuthenticatable
      * an `updateOrCreate()` keyed on `$ssoUser->id`).
      */
     public static function fromSsoData(SsoUser $ssoUser): static;
+
+    /**
+     * This user's identity on the SSO — the same value as the SSO's
+     * `$ssoUser->id` this local user was created from, typically returning
+     * a `sso_id` column. Used by SsoSyncClient to address the right SSO user
+     * when pushing profile/password updates back (see
+     * SsoSyncClient::updateProfile() / updatePassword()).
+     */
+    public function ssoId(): string;
 }

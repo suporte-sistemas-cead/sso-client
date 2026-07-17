@@ -26,6 +26,10 @@ through the UNIMONTES CEAD SSO (a Laravel Passport authorization server).
 - Optionally registers ready-made `GET {prefix}/redirect`,
   `GET {prefix}/callback`, and `POST {prefix}/logout` routes that do the
   full login/logout round-trip for you.
+- `SsoSyncClient` pushes local edits back up to the SSO — the mirror image
+  of the login flow above — so a "my profile" or "change password" screen
+  in your app can keep the SSO's own copy of the user in sync instead of
+  drifting out of date.
 
 ### Scopes are the SSO's decision, not this app's
 
@@ -65,6 +69,10 @@ here, but its registered redirect URIs must include your callback URL):
 SSO_BASE_URL=https://sso.unimontes.example
 SSO_CLIENT_ID=
 SSO_CLIENT_SECRET=
+# Only needed if you call SsoSyncClient (see "Syncing data back to the
+# SSO" below) — a separate credential from SSO_CLIENT_SECRET, generated
+# on the same "Aplicações" screen, under "Token de API".
+# SSO_API_TOKEN=
 # Only needed if you disable the built-in routes below and drive
 # Socialite yourself with a different callback path.
 # SSO_REDIRECT_URI=https://your-app.example/auth/sso/callback
@@ -97,11 +105,18 @@ class User extends Authenticatable implements SsoAuthenticatable
             ],
         );
     }
+
+    public function ssoId(): string
+    {
+        return $this->sso_id;
+    }
 }
 ```
 
 You'll need a `sso_id` column (string/uuid, unique) on your `users` table to
-key that lookup on.
+key that lookup on. `ssoId()` is what `SsoSyncClient` uses to address this
+user on the SSO when pushing edits back (see "Syncing data back to the SSO"
+below).
 
 ### Using roles
 
@@ -173,6 +188,74 @@ that the SSO calls server-to-server) which this package doesn't implement.
 For most internal tooling, killing the SSO session is the meaningful
 "logout everywhere" boundary — treat true simultaneous multi-tab/multi-app
 session termination as a separate, bigger feature if you need it.
+
+## Syncing data back to the SSO
+
+Logging in pulls the user's data *down* from the SSO. If your app has its
+own "meu perfil" or "alterar senha" screen, `SsoSyncClient` pushes those
+edits back *up*, so the SSO's own copy doesn't drift out of date.
+
+It's resolved from the container, so just type-hint it:
+
+```php
+use UnimontesCead\SsoClient\Exceptions\SsoSyncException;
+use UnimontesCead\SsoClient\SsoSyncClient;
+
+class ProfileController extends Controller
+{
+    public function update(Request $request, SsoSyncClient $sync)
+    {
+        $user = $request->user();
+
+        $user->update($request->validated());
+
+        try {
+            $sync->updateProfile($user, $request->only(['name', 'email', 'cpf', 'phone', 'avatar_url']));
+        } catch (SsoSyncException $e) {
+            report($e); // local save already succeeded; sync is best-effort
+        }
+
+        return back();
+    }
+
+    public function updatePassword(Request $request, SsoSyncClient $sync)
+    {
+        $data = $request->validate(['password' => ['required', 'confirmed', Password::defaults()]]);
+
+        $request->user()->update(['password' => $data['password']]);
+
+        $sync->updatePassword($request->user(), $data['password']);
+
+        return back();
+    }
+}
+```
+
+A few things worth knowing:
+
+- **Which fields actually land is the SSO's decision, not yours.**
+  `updateProfile()` accepts any subset of `name`, `email`, `cpf`, `phone`,
+  `avatar_url` and returns the field names the SSO *actually* applied — a
+  field you sent can be silently missing from that list if this client
+  wasn't granted the matching scope on the SSO's "Aplicações" screen. Same
+  rule as reading data at login: this app never needs its own copy of which
+  fields it's allowed to touch.
+- **`avatar_url` is a URL, not a file upload.** The SSO fetches the image
+  from that URL itself and stores it as the user's new avatar — nothing to
+  stream or multipart-encode on your end. The URL must be publicly
+  reachable by the SSO server, point directly at the image (jpeg, png,
+  webp or gif, 2MB max), and stay valid at least until the SSO has fetched
+  it. Pass `avatar_url: null` to clear the avatar.
+- **Password sync is opt-in per client.** An admin has to explicitly enable
+  "Permitir sincronização de senha" for this client on the SSO; otherwise
+  `updatePassword()` throws `SsoSyncException`.
+- **It's authenticated by `SSO_API_TOKEN`, not the user's OAuth token** —
+  there's no token to refresh or that can expire mid-request, so it's safe
+  to call from a background job as well as a request.
+- **Both methods throw `SsoSyncException`** on any failure (network, bad
+  credentials, validation rejected by the SSO). Treat it as best-effort:
+  the local write already happened, so a sync failure shouldn't undo it or
+  block the response — log it and move on, as in the example above.
 
 ### Rolling your own flow
 

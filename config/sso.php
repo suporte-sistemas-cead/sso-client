@@ -30,6 +30,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | API token
+    |--------------------------------------------------------------------------
+    |
+    | A separate credential (not the OAuth client_secret) issued for THIS
+    | application on the SSO's "Aplicações" screen, under "Token de API".
+    | Used by SsoSyncClient to authenticate server-to-server calls that push
+    | local profile/password edits back up to the SSO — see
+    | SsoSyncClient::updateProfile() / updatePassword(). Only needed if you
+    | actually call those.
+    |
+    */
+
+    'api_token' => env('SSO_API_TOKEN'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Redirect URI
     |--------------------------------------------------------------------------
     |

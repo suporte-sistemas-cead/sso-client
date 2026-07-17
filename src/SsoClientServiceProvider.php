@@ -2,6 +2,7 @@
 
 namespace UnimontesCead\SsoClient;
 
+use GuzzleHttp\Client as HttpClient;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Socialite\Contracts\Factory as SocialiteFactory;
 use UnimontesCead\SsoClient\Socialite\SsoProvider;
@@ -11,6 +12,11 @@ class SsoClientServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/sso.php', 'sso');
+
+        $this->app->singleton(SsoSyncClient::class, fn ($app) => new SsoSyncClient(new HttpClient([
+            'base_uri' => rtrim((string) $app['config']['sso']['base_url'], '/').'/',
+            'timeout' => 10,
+        ])));
     }
 
     public function boot(): void
